@@ -1,4 +1,4 @@
-from sqlalchemy import ForeignKey, Index, func, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, func, text
 from sqlalchemy.dialects.postgresql import UUID
 
 from app.extensions import db
@@ -73,9 +73,15 @@ blog_media = db.Table(
 
 class User(db.Model):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("singleton_key IS TRUE", name="ck_users_singleton_key_true"),
+    )
 
     id = db.Column(
         UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    singleton_key = db.Column(
+        db.Boolean, nullable=False, unique=True, server_default=text("true")
     )
     email = db.Column(db.String, nullable=False, unique=True)
     password_hash = db.Column(db.String, nullable=False)

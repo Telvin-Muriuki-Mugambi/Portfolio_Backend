@@ -41,6 +41,29 @@ pipenv run gunicorn 'app:create_app()'
 ```
 
 Schema migration commands are available through Flask-Migrate once database
-models have been added. Password hashing can use Werkzeug's
-`generate_password_hash` and `check_password_hash` utilities, which Flask
-already depends on.
+models have been added. Initialize the migration repository once, then create
+and apply migrations with:
+
+```sh
+pipenv run flask --app app:create_app db init
+pipenv run flask --app app:create_app db migrate -m "Initial schema"
+pipenv run flask --app app:create_app db upgrade
+```
+
+Back up the target database before applying migrations. For a fresh local
+database, create the initial admin and baseline technology records with:
+
+```sh
+pipenv run python seed_initial_data.py
+```
+
+The script prompts for the admin email and password; it does not put credentials
+in command arguments or source code. It hashes the password, creates an admin
+only when one does not exist, and refuses to replace an existing admin with a
+different email. Re-running it for the same admin does not change the password
+or duplicate the baseline technology records. The `users` table also enforces
+at most one row at the database level.
+
+Database writes in the seed script use SQLAlchemy's ORM, which binds values
+separately from SQL rather than interpolating them into SQL statements. Use the
+same parameterized-query approach for future database code.
