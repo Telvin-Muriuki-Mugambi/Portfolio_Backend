@@ -19,6 +19,8 @@
    pipenv run python run.py
    ```
 
+The local development API is available at `http://localhost:5001`.
+
 For a local PostgreSQL database and containerized API, copy `.env.example` to
 `.env` and run:
 
