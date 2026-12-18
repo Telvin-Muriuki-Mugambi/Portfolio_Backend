@@ -8,6 +8,9 @@ from flask_cors import CORS
 from app.config import load_config
 from app.extensions import db, jwt, ma, migrate
 
+# Register model metadata before Flask-Migrate initializes.
+from app import models as _models
+
 
 def create_app(config: Mapping[str, Any] | None = None) -> Flask:
     load_dotenv()
