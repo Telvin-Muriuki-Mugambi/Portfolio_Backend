@@ -83,6 +83,17 @@ Serialize model instances with `.dump()`. User serialization omits both
 password before storing it in `password_hash`. Project/blog relationship
 summaries are intentionally shallow to avoid recursive response structures.
 
+## Admin authentication
+
+`POST /api/auth/login` accepts a JSON `email` and `password`, verifies the
+password against the stored hash, and returns a JWT access token. Send the
+token in an `Authorization: Bearer <token>` header. Protect admin-only route
+handlers with `@admin_required` from `app.auth`; it checks both the token and
+the user's current database role, returning `401` for missing or invalid
+authentication and `403` for an authenticated non-admin. No content-management
+routes exist yet; apply this guard when adding write/delete, draft, subscriber,
+or inquiry-management handlers.
+
 Database writes in the seed script use SQLAlchemy's ORM, which binds values
 separately from SQL rather than interpolating them into SQL statements. Use the
 same parameterized-query approach for future database code.

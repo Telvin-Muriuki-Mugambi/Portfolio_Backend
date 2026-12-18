@@ -10,6 +10,7 @@ from app.extensions import db, jwt, ma, migrate
 
 # Register model metadata before Flask-Migrate initializes.
 from app import models as _models
+from app.auth import auth_bp
 
 
 def create_app(config: Mapping[str, Any] | None = None) -> Flask:
@@ -39,5 +40,6 @@ def create_app(config: Mapping[str, Any] | None = None) -> Flask:
     ma.init_app(app)
     jwt.init_app(app)
     CORS(app, origins=app.config["CORS_ORIGINS"])
+    app.register_blueprint(auth_bp)
 
     return app
