@@ -90,9 +90,41 @@ password against the stored hash, and returns a JWT access token. Send the
 token in an `Authorization: Bearer <token>` header. Protect admin-only route
 handlers with `@admin_required` from `app.auth`; it checks both the token and
 the user's current database role, returning `401` for missing or invalid
-authentication and `403` for an authenticated non-admin. No content-management
-routes exist yet; apply this guard when adding write/delete, draft, subscriber,
-or inquiry-management handlers.
+authentication and `403` for an authenticated non-admin.
+
+## API routes
+
+Public routes are available under both `/api/v1` and `/api/public`:
+
+- `GET /projects[?category=...&type=...]` and `GET /projects/<slug-or-id>` return
+  published projects only.
+- `GET /blog` and `GET /blog/<slug-or-id>` return published articles; filter
+  with `?topic=…` (or `?category=…`).
+- `GET /experience`, `/tech-stack`, `/social-links`, and `/testimonials`
+  return portfolio-visible records.
+- `POST /inquiries` (also `/contact`) accepts a validated contact submission.
+- `POST /newsletter/subscriptions` (also `/followers`) subscribes an email.
+  Active duplicates return the existing subscription; unsubscribed addresses
+  are reactivated instead of duplicated.
+
+Admin CRUD is under `/api/admin` for `projects`, `blogs`, `case-studies`,
+`experiences`, `tech-stack`, `socials`, `testimonials`, `media`, `inquiries`,
+`followers`, and `newsletters`. Collection/detail routes support `GET`, `POST`,
+`PATCH`, `PUT`, and `DELETE` as applicable. Blog, experience, and social links
+also have the admin-screen aliases `/blog`, `/experience`, and `/social-links`.
+Admin technologies are grouped by category in collection responses.
+Project/blog publication uses `POST /<resource>/<id>/publish`. Attach or detach
+project/blog, project/technology, and project/blog media with `PUT` or `DELETE`
+on the corresponding `/projects/<id>/blogs/<id>`,
+`/projects/<id>/tech-stack/<id>`, or `/.../<id>/media/<id>` link route;
+`PATCH` on media links changes display order.
+The inquiry manager also supports `PATCH /inquiries/mark-all-read`; replies
+return `501` until email delivery and reply-history storage are configured.
+
+Newsletter delivery is not configured. Its publish action returns `501` and
+does not mark an issue as sent; CRUD can still create and update drafts and
+scheduled issues. Admin list endpoints accept `page` and `limit` (maximum 100),
+with resource-appropriate status/category/type/topic filters.
 
 Database writes in the seed script use SQLAlchemy's ORM, which binds values
 separately from SQL rather than interpolating them into SQL statements. Use the
