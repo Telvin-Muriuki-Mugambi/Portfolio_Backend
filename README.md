@@ -64,6 +64,25 @@ different email. Re-running it for the same admin does not change the password
 or duplicate the baseline technology records. The `users` table also enforces
 at most one row at the database level.
 
+## Request validation and serialization
+
+Marshmallow schemas for the portfolio entities are defined in
+`app/schemas.py`. Load request JSON with the matching schema to validate
+required fields, email addresses, and enumerated values. Use the same required
+field checks for `POST` and `PUT`; for `PATCH`, pass `partial=True`:
+
+```python
+from app.schemas import ProjectSchema
+
+validated_data = ProjectSchema().load(request.get_json(), partial=True)
+```
+
+Schema validation raises `marshmallow.ValidationError` for invalid input.
+Serialize model instances with `.dump()`. User serialization omits both
+`password` and `password_hash`; when creating a user, hash the validated
+password before storing it in `password_hash`. Project/blog relationship
+summaries are intentionally shallow to avoid recursive response structures.
+
 Database writes in the seed script use SQLAlchemy's ORM, which binds values
 separately from SQL rather than interpolating them into SQL statements. Use the
 same parameterized-query approach for future database code.
