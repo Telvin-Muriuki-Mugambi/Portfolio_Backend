@@ -1,1 +1,46 @@
 # Portfolio_Backend
+
+## Local setup
+
+1. Install the project dependencies:
+
+   ```sh
+   pipenv install
+   ```
+
+2. Copy `.env.example` to `.env`, set unique `SECRET_KEY` and `JWT_SECRET_KEY`
+   values, and update `CORS_ORIGINS` with the exact origins of your portfolio
+   and admin app. Comma-separate multiple origins; do not include URL paths.
+3. Set `DATABASE_URL` to your PostgreSQL connection string, then start the app:
+
+   ```sh
+   pipenv run python run.py
+   ```
+
+For a local PostgreSQL database and containerized API, copy `.env.example` to
+`.env` and run:
+
+```sh
+docker compose up --build
+```
+
+Compose overrides `DATABASE_URL` so the API connects to the `db` service. The
+example PostgreSQL credentials are for local development only. Stop the
+services with `docker compose down`; add `-v` only when you intend to delete the
+local database volume.
+
+The application factory is `app.create_app()`. `APP_ENV`, `FLASK_DEBUG`, and
+`TESTING` control the runtime flags. Debug mode is always disabled when
+`APP_ENV=production`. The `DATABASE_URL`, both secrets, and allowed CORS origins
+are read from the process environment (or `.env` for local development).
+
+For production, start the factory with a WSGI server:
+
+```sh
+pipenv run gunicorn 'app:create_app()'
+```
+
+Schema migration commands are available through Flask-Migrate once database
+models have been added. Password hashing can use Werkzeug's
+`generate_password_hash` and `check_password_hash` utilities, which Flask
+already depends on.
