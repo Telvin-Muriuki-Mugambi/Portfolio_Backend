@@ -376,6 +376,53 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(marked.json["updated"], 0)
         self.assertEqual(reply.status_code, 501)
 
+    def test_api_errors_use_a_consistent_json_envelope(self):
+        validation = self.client.post(
+            "/api/v1/inquiries",
+            json={
+                "name": "Jane",
+                "email": "invalid",
+                "inquiry_type": "general",
+                "message": "Hello",
+            },
+        )
+        unauthorized = self.client.get("/api/admin/projects")
+        missing = self.client.get("/api/v1/projects/not-found")
+        first = self.client.post(
+            "/api/admin/tech-stack",
+            headers=self._admin_headers(),
+            json={"name": "Unique Tool", "category": "Backend"},
+        )
+        conflict = self.client.post(
+            "/api/admin/tech-stack",
+            headers=self._admin_headers(),
+            json={"name": "Unique Tool", "category": "Backend"},
+        )
+        with self.app.app_context():
+            admin = db.session.get(User, self.admin_id)
+            admin.role = "editor"
+            db.session.commit()
+        forbidden = self.client.get(
+            "/api/admin/projects",
+            headers=self._admin_headers(),
+        )
+        unknown_route = self.client.get("/api/unknown")
+
+        self.assertEqual(first.status_code, 201)
+        for response, code, status in (
+            (validation, "VALIDATION_ERROR", 400),
+            (unauthorized, "UNAUTHORIZED", 401),
+            (forbidden, "FORBIDDEN", 403),
+            (missing, "NOT_FOUND", 404),
+            (conflict, "CONFLICT", 409),
+            (unknown_route, "NOT_FOUND", 404),
+        ):
+            with self.subTest(status=status):
+                self.assertEqual(response.status_code, status)
+                self.assertIsInstance(response.json["error"], dict)
+                self.assertEqual(response.json["error"]["code"], code)
+                self.assertIn("message", response.json["error"])
+
     def test_admin_crud_routes_cover_each_managed_entity(self):
         project = self.client.post(
             "/api/admin/projects",

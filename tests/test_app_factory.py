@@ -44,7 +44,9 @@ class AppFactoryTests(unittest.TestCase):
             "DATABASE_URL": "sqlite:///:memory:",
             "SECRET_KEY": "session-secret",
             "JWT_SECRET_KEY": "jwt-secret",
-            "CORS_ORIGINS": "https://portfolio.example",
+            "CORS_ORIGINS": (
+                "https://portfolio.example,https://admin.example"
+            ),
         }
         with patch.dict(os.environ, settings, clear=True):
             app = create_app()
@@ -59,6 +61,36 @@ class AppFactoryTests(unittest.TestCase):
             response.headers["Access-Control-Allow-Origin"],
             "https://portfolio.example",
         )
+        self.assertEqual(
+            response.headers["Access-Control-Allow-Credentials"], "true"
+        )
+
+        preflight = app.test_client().options(
+            "/factory-check",
+            headers={
+                "Origin": "https://admin.example",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization,content-type",
+            },
+        )
+        self.assertEqual(
+            preflight.headers["Access-Control-Allow-Origin"],
+            "https://admin.example",
+        )
+        self.assertEqual(
+            preflight.headers["Access-Control-Allow-Credentials"], "true"
+        )
+        self.assertIn(
+            "authorization",
+            preflight.headers["Access-Control-Allow-Headers"].lower(),
+        )
+
+        rejected_origin = app.test_client().get(
+            "/factory-check", headers={"Origin": "https://untrusted.example"}
+        )
+        self.assertNotIn(
+            "Access-Control-Allow-Origin", rejected_origin.headers
+        )
 
     def test_missing_required_settings_are_reported(self) -> None:
         with patch.dict(os.environ, {}, clear=True):
@@ -69,6 +101,18 @@ class AppFactoryTests(unittest.TestCase):
         with patch.dict(os.environ, {"FLASK_DEBUG": "sometimes"}, clear=True):
             with self.assertRaisesRegex(ValueError, "FLASK_DEBUG"):
                 load_config()
+
+    def test_credentialed_cors_rejects_wildcard_origins(self) -> None:
+        with self.assertRaisesRegex(ValueError, "explicit origins"):
+            create_app(
+                {
+                    "DATABASE_URL": "sqlite:///:memory:",
+                    "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+                    "SECRET_KEY": "session-secret",
+                    "JWT_SECRET_KEY": "jwt-secret",
+                    "CORS_ORIGINS": ["*"],
+                }
+            )
 
 
 if __name__ == "__main__":
