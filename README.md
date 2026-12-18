@@ -10,7 +10,9 @@
 
 2. Copy `.env.example` to `.env`, set unique `SECRET_KEY` and `JWT_SECRET_KEY`
    values, and update `CORS_ORIGINS` with the exact origins of your portfolio
-   and admin app. Comma-separate multiple origins; do not include URL paths.
+   and admin app. Comma-separate multiple origins; do not include URL paths or
+   use `*`. Credentialed CORS is enabled for those origins, with JSON and
+   bearer-token headers allowed.
 3. Set `DATABASE_URL` to your PostgreSQL connection string, then start the app:
 
    ```sh
@@ -125,6 +127,11 @@ Newsletter delivery is not configured. Its publish action returns `501` and
 does not mark an issue as sent; CRUD can still create and update drafts and
 scheduled issues. Admin list endpoints accept `page` and `limit` (maximum 100),
 with resource-appropriate status/category/type/topic filters.
+
+Errors use a JSON envelope of the form
+`{"error":{"code":"...","message":"..."}}`; validation errors also include
+`details`. HTTP errors, including `400`, `401`, `403`, `404`, and `409`, use the
+same envelope.
 
 Database writes in the seed script use SQLAlchemy's ORM, which binds values
 separately from SQL rather than interpolating them into SQL statements. Use the

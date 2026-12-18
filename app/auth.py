@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from werkzeug.exceptions import BadRequest
 from werkzeug.security import check_password_hash
 
+from app.errors import json_error
 from app.extensions import db, jwt
 from app.models import User
 from app.schemas import LoginSchema
@@ -24,33 +25,44 @@ auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
 @jwt.unauthorized_loader
 def missing_token(_reason: str):
-    return jsonify(error="Authentication required."), 401
+    return json_error("UNAUTHORIZED", "Authentication is required.", 401)
 
 
 @jwt.invalid_token_loader
 def invalid_token(_reason: str):
-    return jsonify(error="Invalid authentication credentials."), 401
+    return json_error(
+        "UNAUTHORIZED", "Invalid authentication credentials.", 401
+    )
 
 
 @jwt.expired_token_loader
 def expired_token(_jwt_header: dict[str, Any], _jwt_payload: dict[str, Any]):
-    return jsonify(error="Authentication token has expired."), 401
+    return json_error("UNAUTHORIZED", "Authentication token has expired.", 401)
 
 
 @auth_bp.post("/login")
 def login():
     if not request.is_json:
-        return jsonify(error="Content-Type must be application/json."), 415
+        return json_error(
+            "UNSUPPORTED_MEDIA_TYPE",
+            "Content-Type must be application/json.",
+            415,
+        )
 
     try:
         payload = request.get_json()
     except BadRequest:
-        return jsonify(error="Malformed JSON request body."), 400
+        return json_error("INVALID_JSON", "Malformed JSON request body.", 400)
 
     try:
         credentials = LoginSchema().load(payload)
     except ValidationError as error:
-        return jsonify(error="Invalid login request.", details=error.messages), 400
+        return json_error(
+            "VALIDATION_ERROR",
+            "Login request data is invalid.",
+            400,
+            error.messages,
+        )
 
     email = credentials["email"].strip().lower()
     user = db.session.execute(
@@ -60,7 +72,7 @@ def login():
     if user is None or not check_password_hash(
         user.password_hash, credentials["password"]
     ):
-        return jsonify(error="Invalid email or password."), 401
+        return json_error("UNAUTHORIZED", "Invalid email or password.", 401)
 
     access_token = create_access_token(identity=str(user.id))
     return jsonify(access_token=access_token), 200
@@ -72,17 +84,25 @@ def admin_required(view: Callable[..., Any]) -> Callable[..., Any]:
     def wrapped(*args: Any, **kwargs: Any) -> Any:
         identity = get_jwt_identity()
         if not isinstance(identity, str):
-            return jsonify(error="Invalid authentication credentials."), 401
+            return json_error(
+                "UNAUTHORIZED", "Invalid authentication credentials.", 401
+            )
         try:
             user_id = UUID(identity)
         except ValueError:
-            return jsonify(error="Invalid authentication credentials."), 401
+            return json_error(
+                "UNAUTHORIZED", "Invalid authentication credentials.", 401
+            )
 
         user = db.session.get(User, user_id)
         if user is None:
-            return jsonify(error="Invalid authentication credentials."), 401
+            return json_error(
+                "UNAUTHORIZED", "Invalid authentication credentials.", 401
+            )
         if user.role != "admin":
-            return jsonify(error="Administrator access required."), 403
+            return json_error(
+                "FORBIDDEN", "Administrator access required.", 403
+            )
 
         return view(*args, **kwargs)
 

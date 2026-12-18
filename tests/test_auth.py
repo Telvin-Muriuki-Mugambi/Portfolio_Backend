@@ -71,7 +71,12 @@ class AuthenticationTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 401)
-        self.assertEqual(response.json["error"], "Invalid email or password.")
+        self.assertEqual(
+            response.json["error"]["code"], "UNAUTHORIZED"
+        )
+        self.assertEqual(
+            response.json["error"]["message"], "Invalid email or password."
+        )
 
     def test_login_validates_request_body(self) -> None:
         response = self.client.post(
@@ -79,7 +84,8 @@ class AuthenticationTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("details", response.json)
+        self.assertEqual(response.json["error"]["code"], "VALIDATION_ERROR")
+        self.assertIn("details", response.json["error"])
 
     def test_admin_guard_returns_401_without_a_token(self) -> None:
         response = self.client.get("/admin-check")
