@@ -54,7 +54,7 @@ Back up the target database before applying migrations. For a fresh local
 database, create the initial admin and baseline technology records with:
 
 ```sh
-pipenv run python seed_initial_data.py
+pipenv run python scripts/seed_initial_data.py
 ```
 
 The script prompts for the admin email and password; it does not put credentials
