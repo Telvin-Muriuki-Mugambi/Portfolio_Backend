@@ -10,6 +10,11 @@ NEWSLETTER_STATUSES = ("draft", "scheduled", "sent")
 MEDIA_TYPES = ("image", "video", "diagram")
 
 
+class LoginSchema(Schema):
+    email = fields.Email(required=True)
+    password = fields.String(required=True, validate=validate.Length(min=1))
+
+
 class UserSchema(Schema):
     id = fields.UUID(dump_only=True)
     email = fields.Email(required=True)
