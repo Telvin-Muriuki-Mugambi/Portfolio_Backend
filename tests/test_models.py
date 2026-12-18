@@ -9,6 +9,7 @@ from app.models import (
     CaseStudy,
     Project,
     Testimonial,
+    User,
     blog_media,
     project_blogs,
     project_media,
@@ -66,3 +67,14 @@ class ModelTests(unittest.TestCase):
 
         self.assertIn("display_order", project_media.c)
         self.assertIn("display_order", blog_media.c)
+
+    def test_user_table_allows_at_most_one_admin(self) -> None:
+        singleton_key = User.__table__.c.singleton_key
+        self.assertTrue(singleton_key.unique)
+        self.assertFalse(singleton_key.nullable)
+        self.assertTrue(
+            any(
+                constraint.name == "ck_users_singleton_key_true"
+                for constraint in User.__table__.constraints
+            )
+        )
