@@ -21,17 +21,32 @@
 
 The local development API is available at `http://localhost:5001`.
 
-For a local PostgreSQL database and containerized API, copy `.env.example` to
-`.env` and run:
+For local PostgreSQL and a containerized API, copy `.env.example` to `.env`,
+then start the database, apply migrations, and start the API:
 
 ```sh
-docker compose up --build
+docker compose -f docker-compose.yml up --build -d db
+./scripts/run_migrations.sh
+docker compose -f docker-compose.yml up --build -d api
+./scripts/bootstrap_admin.sh
 ```
 
-Compose overrides `DATABASE_URL` so the API connects to the `db` service. The
-example PostgreSQL credentials are for local development only. Stop the
-services with `docker compose down`; add `-v` only when you intend to delete the
-local database volume.
+The API is available at `http://localhost:8000`. Compose overrides
+`DATABASE_URL` so the API connects to the `db` service, and binds both
+development services to localhost. The example PostgreSQL credentials are for
+local development only. Stop services with
+`docker compose -f docker-compose.yml down`; add `-v` only when you intend to
+delete the local database volume.
+
+Create a compressed PostgreSQL backup with:
+
+```sh
+./scripts/backup_database.sh
+```
+
+By default, backups are timestamped under `backups/` and are excluded from Git.
+An optional output path can be supplied. The script refuses to overwrite an
+existing destination.
 
 The application factory is `app.create_app()`. `APP_ENV`, `FLASK_DEBUG`, and
 `TESTING` control the runtime flags. Debug mode is always disabled when
@@ -44,21 +59,20 @@ For production, start the factory with a WSGI server:
 pipenv run gunicorn 'app:create_app()'
 ```
 
-Schema migration commands are available through Flask-Migrate once database
-models have been added. Initialize the migration repository once, then create
-and apply migrations with:
+Database migrations are versioned under `migrations/`. Apply the current
+migrations to the Docker Compose database with:
 
 ```sh
-pipenv run flask --app app:create_app db init
-pipenv run flask --app app:create_app db migrate -m "Initial schema"
-pipenv run flask --app app:create_app db upgrade
+./scripts/run_migrations.sh
 ```
 
-Back up the target database before applying migrations. For a fresh local
-database, create the initial admin and baseline technology records with:
+Back up the target database before applying migrations. To create a new
+migration after changing models, use Flask-Migrate's `db migrate` command,
+review the generated file, and then apply it with the helper above. For a fresh
+local database, create the initial admin and baseline technology records with:
 
 ```sh
-pipenv run python scripts/seed_initial_data.py
+pipenv run python -m app.scripts.seed_initial_data
 ```
 
 The script prompts for the admin email and password; it does not put credentials
