@@ -68,6 +68,17 @@ different email. Re-running it for the same admin does not change the password
 or duplicate the baseline technology records. The `users` table also enforces
 at most one row at the database level.
 
+To inspect the database from the terminal, run:
+
+```sh
+pipenv run python -m app.scripts.print_data
+```
+
+The script lists every table, its row count, and up to 20 sample rows. Use
+`--limit 0` to print every row, or `--limit N` to choose another per-table
+limit. It uses generated `SELECT` queries only; password and password-hash
+columns are redacted in the output.
+
 ## Request validation and serialization
 
 Marshmallow schemas for the portfolio entities are defined in
