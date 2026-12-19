@@ -38,6 +38,52 @@ local development only. Stop services with
 `docker compose -f docker-compose.yml down`; add `-v` only when you intend to
 delete the local database volume.
 
+## Public form security
+
+The contact and newsletter POST routes accept only JSON and have a 64 KiB
+request-body limit. Both are limited to 5 requests per client IP per hour.
+The admin login endpoint is limited to 5 requests per client IP per minute.
+Rate-limit state uses Redis in Docker Compose; plain local runs default to
+in-memory storage for development only. Production refuses to start without
+Redis-backed rate-limit storage.
+
+Both POST requests must include an empty `website` honeypot field. In
+production, they must also include `captcha_token`, a Cloudflare Turnstile
+token. The frontend must render Turnstile with action `contact` for contact
+submissions and `newsletter` for subscriptions. The backend verifies the token
+server-side and checks its action and hostname. Invalid/missing tokens return
+400, provider outages fail closed with 503, and rate-limited requests return
+429. The client must not treat a CAPTCHA verification failure as a successful
+submission. The frontend needs the public Turnstile sitekey; only the private
+secret belongs in the backend environment.
+
+For local development, `.env.example` disables Turnstile while keeping the
+honeypot and rate limiting enabled. Docker Compose starts Redis and configures
+the API to use it. For production (including the planned Railway deployment):
+
+- Set `APP_ENV=production` and `TURNSTILE_ENABLED=true`.
+- Store the Turnstile secret in `TURNSTILE_SECRET_KEY` in the host's secret
+  environment settings; do not commit it. Set the hostname in
+  `TURNSTILE_ALLOWED_HOSTNAMES` without scheme or path, and restrict the
+  Turnstile sitekey to that hostname in Cloudflare.
+- Set `RATELIMIT_STORAGE_URI` to the private Redis connection URL (or provide
+  `REDIS_URL`). Use shared Redis storage across API instances; in-memory
+  limits are not production-safe.
+- Set `TRUSTED_PROXY_HOPS=1` when deployed behind one trusted reverse proxy so
+  per-IP limits use the client address. Do not trust forwarded headers from
+  arbitrary direct clients.
+- Set `CORS_ORIGINS` to the exact deployed origins only. The current public
+  site origin is `https://telvin-muriuki-mugambi.github.io` (the GitHub Pages
+  repository path is not part of an origin); the admin origin is
+  `https://admin-seven-kappa-13.vercel.app`. Add `http://localhost:5173` only
+  for local browser development. Origins must not include paths or wildcards;
+  if a full page URL is supplied, the app canonicalizes it to its origin.
+
+CORS controls whether browsers expose responses to a listed origin; it does
+not authenticate callers or stop scripts and bots from sending requests.
+CAPTCHA, the honeypot, rate limits, backend validation, and deployment
+configuration are separate controls.
+
 Create a compressed PostgreSQL backup with:
 
 ```sh

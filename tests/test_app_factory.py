@@ -18,6 +18,9 @@ class AppFactoryTests(unittest.TestCase):
             "CORS_ORIGINS": " https://portfolio.example, https://admin.example ",
             "APP_ENV": "production",
             "FLASK_DEBUG": "true",
+            "TURNSTILE_SECRET_KEY": "test-turnstile-secret",
+            "TURNSTILE_ALLOWED_HOSTNAMES": "portfolio.example,admin.example",
+            "RATELIMIT_STORAGE_URI": "redis://localhost:6379/0",
         }
         with patch.dict(os.environ, settings, clear=True):
             app = create_app()
@@ -33,7 +36,13 @@ class AppFactoryTests(unittest.TestCase):
             "postgresql+psycopg2://user:pass@localhost:5432/portfolio",
         )
         self.assertTrue(
-            {"sqlalchemy", "migrate", "flask-marshmallow", "flask-jwt-extended"}
+            {
+                "sqlalchemy",
+                "migrate",
+                "flask-marshmallow",
+                "flask-jwt-extended",
+                "limiter",
+            }
             <= set(app.extensions)
         )
         with app.app_context():
@@ -92,10 +101,55 @@ class AppFactoryTests(unittest.TestCase):
             "Access-Control-Allow-Origin", rejected_origin.headers
         )
 
+    def test_cors_normalizes_frontend_page_url_to_its_origin(self) -> None:
+        app = create_app(
+            {
+                "APP_ENV": "development",
+                "DATABASE_URL": "sqlite:///:memory:",
+                "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+                "SECRET_KEY": "session-secret",
+                "JWT_SECRET_KEY": "jwt-secret",
+                "CORS_ORIGINS": [
+                    "https://portfolio.example/Muriuki_Portfolio/"
+                ],
+                "RATELIMIT_STORAGE_URI": "memory://",
+                "TRUSTED_PROXY_HOPS": 0,
+            }
+        )
+        self.assertEqual(
+            app.config["CORS_ORIGINS"], ["https://portfolio.example"]
+        )
+
     def test_missing_required_settings_are_reported(self) -> None:
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.dict(os.environ, {}, clear=True), patch("app.load_dotenv"):
             with self.assertRaisesRegex(RuntimeError, "DATABASE_URL"):
                 create_app()
+
+    def test_production_requires_turnstile_and_shared_redis(self) -> None:
+        config = {
+            "APP_ENV": "production",
+            "DATABASE_URL": "postgresql://user:pass@localhost:5432/portfolio",
+            "SQLALCHEMY_DATABASE_URI": (
+                "postgresql://user:pass@localhost:5432/portfolio"
+            ),
+            "SECRET_KEY": "session-secret",
+            "JWT_SECRET_KEY": "jwt-secret",
+            "CORS_ORIGINS": ["https://portfolio.example"],
+            "RATELIMIT_STORAGE_URI": "memory://",
+            "TURNSTILE_ENABLED": True,
+            "TRUSTED_PROXY_HOPS": 1,
+        }
+        with patch("app.load_dotenv"):
+            with self.assertRaisesRegex(RuntimeError, "TURNSTILE_SECRET_KEY"):
+                create_app(config)
+
+            config.update(
+                TURNSTILE_ENABLED=True,
+                TURNSTILE_SECRET_KEY="test-turnstile-secret",
+                TURNSTILE_ALLOWED_HOSTNAMES=["portfolio.example"],
+            )
+            with self.assertRaisesRegex(RuntimeError, "Redis rate-limit"):
+                create_app(config)
 
     def test_invalid_environment_flag_is_rejected(self) -> None:
         with patch.dict(os.environ, {"FLASK_DEBUG": "sometimes"}, clear=True):

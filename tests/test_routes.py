@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from flask_jwt_extended import create_access_token
@@ -21,6 +22,7 @@ from app.models import (
     project_media,
     project_tech_stack,
 )
+from app.security import TurnstileUnavailableError
 
 
 class RouteTests(unittest.TestCase):
@@ -31,7 +33,13 @@ class RouteTests(unittest.TestCase):
                 "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
                 "SECRET_KEY": "test-secret",
                 "JWT_SECRET_KEY": "test-secret-that-is-long-enough-for-jwt-signing",
+                "APP_ENV": "development",
+                "CORS_ORIGINS": [],
                 "TESTING": True,
+                "HONEYPOT_ENABLED": True,
+                "TURNSTILE_ENABLED": False,
+                "RATELIMIT_STORAGE_URI": "memory://",
+                "TRUSTED_PROXY_HOPS": 0,
             }
         )
         self.client = self.app.test_client()
@@ -171,6 +179,7 @@ class RouteTests(unittest.TestCase):
                 "email": "not-an-email",
                 "inquiryType": "Freelance Project",
                 "message": "Hello",
+                "website": "",
             },
         )
         valid = self.client.post(
@@ -180,6 +189,7 @@ class RouteTests(unittest.TestCase):
                 "email": "jane@example.com",
                 "inquiryType": "Freelance Project",
                 "message": "Hello",
+                "website": "",
             },
         )
 
@@ -188,20 +198,173 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(valid.json["inquiry_type"], "freelance")
         self.assertEqual(valid.json["status"], "unread")
 
+    def test_public_inquiry_honeypot_rejects_non_empty_field(self):
+        response = self.client.post(
+            "/api/v1/contact",
+            json={
+                "name": "Bot",
+                "email": "bot@example.com",
+                "inquiry_type": "general",
+                "message": "Hello",
+                "website": "https://spam.example",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json["error"]["code"], "INVALID_SUBMISSION")
+        with self.app.app_context():
+            self.assertEqual(db.session.query(Inquiry).count(), 0)
+
+    def test_public_inquiry_checks_turnstile_token(self):
+        self.app.config.update(
+            TURNSTILE_ENABLED=True,
+            TURNSTILE_SECRET_KEY="test-secret",
+            TURNSTILE_ALLOWED_HOSTNAMES=["portfolio.example"],
+        )
+        with patch("app.routes.public.verify_turnstile", return_value=True) as verify:
+            response = self.client.post(
+                "/api/v1/contact",
+                json={
+                    "name": "Jane",
+                    "email": "jane@example.com",
+                    "inquiry_type": "general",
+                    "message": "Hello",
+                    "website": "",
+                    "captcha_token": "valid-token",
+                },
+            )
+
+        self.assertEqual(response.status_code, 201)
+        verify.assert_called_once_with("valid-token", "contact")
+
+    def test_public_inquiry_requires_turnstile_token(self):
+        self.app.config.update(TURNSTILE_ENABLED=True)
+        response = self.client.post(
+            "/api/v1/contact",
+            json={
+                "name": "Jane",
+                "email": "jane@example.com",
+                "inquiry_type": "general",
+                "message": "Hello",
+                "website": "",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json["error"]["code"], "CAPTCHA_REQUIRED")
+
+    def test_public_inquiry_fails_closed_when_turnstile_is_unavailable(self):
+        self.app.config.update(
+            TURNSTILE_ENABLED=True,
+            TURNSTILE_SECRET_KEY="test-secret",
+            TURNSTILE_ALLOWED_HOSTNAMES=["portfolio.example"],
+        )
+        with patch(
+            "app.routes.public.verify_turnstile",
+            side_effect=TurnstileUnavailableError,
+        ):
+            response = self.client.post(
+                "/api/v1/contact",
+                json={
+                    "name": "Jane",
+                    "email": "jane@example.com",
+                    "inquiry_type": "general",
+                    "message": "Hello",
+                    "website": "",
+                    "captcha_token": "unverifiable-token",
+                },
+            )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json["error"]["code"], "CAPTCHA_UNAVAILABLE")
+        with self.app.app_context():
+            self.assertEqual(db.session.query(Inquiry).count(), 0)
+
+    def test_newsletter_verifies_newsletter_action(self):
+        self.app.config.update(
+            TURNSTILE_ENABLED=True,
+            TURNSTILE_SECRET_KEY="test-secret",
+            TURNSTILE_ALLOWED_HOSTNAMES=["portfolio.example"],
+        )
+        with patch("app.routes.public.verify_turnstile", return_value=True) as verify:
+            response = self.client.post(
+                "/api/v1/newsletter/subscriptions",
+                json={
+                    "email": "reader@example.com",
+                    "website": "",
+                    "captcha_token": "valid-token",
+                },
+            )
+
+        self.assertEqual(response.status_code, 201)
+        verify.assert_called_once_with("valid-token", "newsletter")
+
+    def test_public_inquiry_rate_limit_returns_json_429(self):
+        rate_limit_app = create_app(
+            {
+                "APP_ENV": "development",
+                "DATABASE_URL": "sqlite:///:memory:",
+                "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+                "SECRET_KEY": "test-secret",
+                "JWT_SECRET_KEY": "test-secret-that-is-long-enough-for-jwt-signing",
+                "TESTING": True,
+                "CORS_ORIGINS": [],
+                "HONEYPOT_ENABLED": True,
+                "TURNSTILE_ENABLED": False,
+                "RATELIMIT_ENABLED": True,
+                "RATELIMIT_STORAGE_URI": "memory://",
+                "TRUSTED_PROXY_HOPS": 0,
+            }
+        )
+
+        def cleanup_rate_limit_app():
+            with rate_limit_app.app_context():
+                db.session.remove()
+                db.drop_all()
+                db.engine.dispose()
+
+        self.addCleanup(cleanup_rate_limit_app)
+        with rate_limit_app.app_context():
+            db.create_all()
+        client = rate_limit_app.test_client()
+        body = {
+            "name": "Jane",
+            "email": "jane@example.com",
+            "inquiry_type": "general",
+            "message": "Hello",
+            "website": "",
+        }
+        responses = [
+            client.post(
+                "/api/v1/contact",
+                json=body,
+                environ_overrides={"REMOTE_ADDR": "198.51.100.10"},
+            )
+            for _ in range(6)
+        ]
+
+        self.assertEqual(
+            [response.status_code for response in responses[:5]], [201] * 5
+        )
+        self.assertEqual(responses[5].status_code, 429)
+        self.assertEqual(responses[5].json["error"]["code"], "RATE_LIMITED")
+
     def test_follower_duplicate_and_unsubscribe_resubscribe(self):
         initial = self.client.post(
             "/api/v1/newsletter/subscriptions",
-            json={"email": " Reader@Example.com "},
+            json={"email": " Reader@Example.com ", "website": ""},
         )
         duplicate = self.client.post(
-            "/api/v1/followers", json={"email": "reader@example.com"}
+            "/api/v1/followers",
+            json={"email": "reader@example.com", "website": ""},
         )
         with self.app.app_context():
             follower = db.session.query(Follower).one()
             follower.status = "unsubscribed"
             db.session.commit()
         reactivated = self.client.post(
-            "/api/v1/followers", json={"email": "reader@example.com"}
+            "/api/v1/followers",
+            json={"email": "reader@example.com", "website": ""},
         )
 
         self.assertEqual(initial.status_code, 201)
@@ -384,6 +547,7 @@ class RouteTests(unittest.TestCase):
                 "email": "invalid",
                 "inquiry_type": "general",
                 "message": "Hello",
+                "website": "",
             },
         )
         unauthorized = self.client.get("/api/admin/projects")
