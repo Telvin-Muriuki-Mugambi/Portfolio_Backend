@@ -21,17 +21,78 @@
 
 The local development API is available at `http://localhost:5001`.
 
-For a local PostgreSQL database and containerized API, copy `.env.example` to
-`.env` and run:
+For local PostgreSQL and a containerized API, copy `.env.example` to `.env`,
+then start the database, apply migrations, and start the API:
 
 ```sh
-docker compose up --build
+docker compose -f docker-compose.yml up --build -d db
+./scripts/run_migrations.sh
+docker compose -f docker-compose.yml up --build -d api
+./scripts/bootstrap_admin.sh
 ```
 
-Compose overrides `DATABASE_URL` so the API connects to the `db` service. The
-example PostgreSQL credentials are for local development only. Stop the
-services with `docker compose down`; add `-v` only when you intend to delete the
-local database volume.
+The API is available at `http://localhost:8000`. Compose overrides
+`DATABASE_URL` so the API connects to the `db` service, and binds both
+development services to localhost. The example PostgreSQL credentials are for
+local development only. Stop services with
+`docker compose -f docker-compose.yml down`; add `-v` only when you intend to
+delete the local database volume.
+
+## Public form security
+
+The contact and newsletter POST routes accept only JSON and have a 64 KiB
+request-body limit. Both are limited to 5 requests per client IP per hour.
+The admin login endpoint is limited to 5 requests per client IP per minute.
+Rate-limit state uses Redis in Docker Compose; plain local runs default to
+in-memory storage for development only. Production refuses to start without
+Redis-backed rate-limit storage.
+
+Both POST requests must include an empty `website` honeypot field. In
+production, they must also include `captcha_token`, a Cloudflare Turnstile
+token. The frontend must render Turnstile with action `contact` for contact
+submissions and `newsletter` for subscriptions. The backend verifies the token
+server-side and checks its action and hostname. Invalid/missing tokens return
+400, provider outages fail closed with 503, and rate-limited requests return
+429. The client must not treat a CAPTCHA verification failure as a successful
+submission. The frontend needs the public Turnstile sitekey; only the private
+secret belongs in the backend environment.
+
+For local development, `.env.example` disables Turnstile while keeping the
+honeypot and rate limiting enabled. Docker Compose starts Redis and configures
+the API to use it. For production (including the planned Railway deployment):
+
+- Set `APP_ENV=production` and `TURNSTILE_ENABLED=true`.
+- Store the Turnstile secret in `TURNSTILE_SECRET_KEY` in the host's secret
+  environment settings; do not commit it. Set the hostname in
+  `TURNSTILE_ALLOWED_HOSTNAMES` without scheme or path, and restrict the
+  Turnstile sitekey to that hostname in Cloudflare.
+- Set `RATELIMIT_STORAGE_URI` to the private Redis connection URL (or provide
+  `REDIS_URL`). Use shared Redis storage across API instances; in-memory
+  limits are not production-safe.
+- Set `TRUSTED_PROXY_HOPS=1` when deployed behind one trusted reverse proxy so
+  per-IP limits use the client address. Do not trust forwarded headers from
+  arbitrary direct clients.
+- Set `CORS_ORIGINS` to the exact deployed origins only. The current public
+  site origin is `https://telvin-muriuki-mugambi.github.io` (the GitHub Pages
+  repository path is not part of an origin); the admin origin is
+  `https://admin-seven-kappa-13.vercel.app`. Add `http://localhost:5173` only
+  for local browser development. Origins must not include paths or wildcards;
+  if a full page URL is supplied, the app canonicalizes it to its origin.
+
+CORS controls whether browsers expose responses to a listed origin; it does
+not authenticate callers or stop scripts and bots from sending requests.
+CAPTCHA, the honeypot, rate limits, backend validation, and deployment
+configuration are separate controls.
+
+Create a compressed PostgreSQL backup with:
+
+```sh
+./scripts/backup_database.sh
+```
+
+By default, backups are timestamped under `backups/` and are excluded from Git.
+An optional output path can be supplied. The script refuses to overwrite an
+existing destination.
 
 The application factory is `app.create_app()`. `APP_ENV`, `FLASK_DEBUG`, and
 `TESTING` control the runtime flags. Debug mode is always disabled when
@@ -44,21 +105,20 @@ For production, start the factory with a WSGI server:
 pipenv run gunicorn 'app:create_app()'
 ```
 
-Schema migration commands are available through Flask-Migrate once database
-models have been added. Initialize the migration repository once, then create
-and apply migrations with:
+Database migrations are versioned under `migrations/`. Apply the current
+migrations to the Docker Compose database with:
 
 ```sh
-pipenv run flask --app app:create_app db init
-pipenv run flask --app app:create_app db migrate -m "Initial schema"
-pipenv run flask --app app:create_app db upgrade
+./scripts/run_migrations.sh
 ```
 
-Back up the target database before applying migrations. For a fresh local
-database, create the initial admin and baseline technology records with:
+Back up the target database before applying migrations. To create a new
+migration after changing models, use Flask-Migrate's `db migrate` command,
+review the generated file, and then apply it with the helper above. For a fresh
+local database, create the initial admin and baseline technology records with:
 
 ```sh
-pipenv run python scripts/seed_initial_data.py
+pipenv run python -m app.scripts.seed_initial_data
 ```
 
 The script prompts for the admin email and password; it does not put credentials

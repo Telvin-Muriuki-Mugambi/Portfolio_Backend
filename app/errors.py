@@ -12,7 +12,9 @@ HTTP_ERROR_DETAILS = {
     404: ("NOT_FOUND", "Resource not found."),
     405: ("METHOD_NOT_ALLOWED", "Method not allowed."),
     409: ("CONFLICT", "The request conflicts with the current resource state."),
+    413: ("REQUEST_TOO_LARGE", "The request body is too large."),
     415: ("UNSUPPORTED_MEDIA_TYPE", "Unsupported request media type."),
+    429: ("RATE_LIMITED", "Too many requests. Try again later."),
 }
 
 

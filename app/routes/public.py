@@ -1,13 +1,14 @@
 from datetime import datetime, timezone
+from typing import Any
 from uuid import UUID, uuid4
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, current_app, jsonify, request
 from marshmallow import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import BadRequest
 
-from app.extensions import db
+from app.extensions import db, limiter
 from app.models import (
     Blog,
     Experience,
@@ -28,6 +29,7 @@ from app.schemas import (
     TechStackSchema,
     TestimonialSchema,
 )
+from app.security import TurnstileUnavailableError, verify_turnstile
 
 
 public_bp = Blueprint("public", __name__)
@@ -71,6 +73,49 @@ def _invalid_request(error: ValidationError):
             "details": error.messages,
         }
     ), 400
+
+
+def _submission_error(code: str, message: str, status: int) -> tuple[Response, int]:
+    return jsonify(error={"code": code, "message": message}), status
+
+
+def _pop_submission_security_fields(
+    body: dict[str, Any],
+) -> tuple[Any, tuple[Response, int] | None]:
+    website = body.pop("website", None)
+    captcha_token = body.pop("captcha_token", None)
+    if current_app.config["HONEYPOT_ENABLED"] and (
+        not isinstance(website, str) or website.strip()
+    ):
+        return None, _submission_error(
+            "INVALID_SUBMISSION", "Submission could not be accepted.", 400
+        )
+    return captcha_token, None
+
+
+def _verify_submission_captcha(
+    token: Any, action: str
+) -> tuple[Response, int] | None:
+    if not current_app.config["TURNSTILE_ENABLED"]:
+        return None
+    if not isinstance(token, str) or not token.strip():
+        return _submission_error(
+            "CAPTCHA_REQUIRED", "Complete the CAPTCHA challenge.", 400
+        )
+    try:
+        verified = verify_turnstile(token, action)
+    except TurnstileUnavailableError:
+        current_app.logger.warning("Turnstile verification is unavailable.")
+        return _submission_error(
+            "CAPTCHA_UNAVAILABLE",
+            "CAPTCHA verification is temporarily unavailable.",
+            503,
+        )
+    if not verified:
+        return _submission_error(
+            "CAPTCHA_FAILED", "CAPTCHA verification failed.", 400
+        )
+    return None
 
 
 def _page(query, default_limit: int = 50):
@@ -276,8 +321,12 @@ def list_testimonials():
 @public_bp.post("/v1/inquiries")
 @public_bp.post("/v1/contact")
 @public_bp.post("/public/inquiries")
+@limiter.limit("5 per hour")
 def create_inquiry():
     body, error = _json_body()
+    if error:
+        return error
+    captcha_token, error = _pop_submission_security_fields(body)
     if error:
         return error
     aliases = {
@@ -305,6 +354,9 @@ def create_inquiry():
         data = InquirySchema().load(body)
     except ValidationError as validation_error:
         return _invalid_request(validation_error)
+    error = _verify_submission_captcha(captcha_token, "contact")
+    if error:
+        return error
     inquiry = Inquiry(id=uuid4(), **data)
     db.session.add(inquiry)
     db.session.commit()
@@ -315,8 +367,12 @@ def create_inquiry():
 @public_bp.post("/v1/newsletter/subscriptions")
 @public_bp.post("/public/followers")
 @public_bp.post("/public/newsletter/subscriptions")
+@limiter.limit("5 per hour")
 def subscribe_follower():
     body, error = _json_body()
+    if error:
+        return error
+    captcha_token, error = _pop_submission_security_fields(body)
     if error:
         return error
     if set(body) != {"email"}:
@@ -332,6 +388,9 @@ def subscribe_follower():
         email = FollowerSchema(only=("email",)).load(body)["email"]
     except ValidationError as validation_error:
         return _invalid_request(validation_error)
+    error = _verify_submission_captcha(captcha_token, "newsletter")
+    if error:
+        return error
 
     follower = db.session.execute(
         select(Follower).where(func.lower(Follower.email) == email)

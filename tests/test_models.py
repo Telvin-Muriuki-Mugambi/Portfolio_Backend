@@ -25,7 +25,11 @@ class ModelTests(unittest.TestCase):
                 "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
                 "SECRET_KEY": "session-secret",
                 "JWT_SECRET_KEY": "jwt-secret",
+                "APP_ENV": "development",
+                "CORS_ORIGINS": [],
                 "TESTING": True,
+                "RATELIMIT_STORAGE_URI": "memory://",
+                "TRUSTED_PROXY_HOPS": 0,
             }
         )
 

@@ -15,7 +15,7 @@ from werkzeug.exceptions import BadRequest
 from werkzeug.security import check_password_hash
 
 from app.errors import json_error
-from app.extensions import db, jwt
+from app.extensions import db, jwt, limiter
 from app.models import User
 from app.schemas import LoginSchema
 
@@ -41,6 +41,7 @@ def expired_token(_jwt_header: dict[str, Any], _jwt_payload: dict[str, Any]):
 
 
 @auth_bp.post("/login")
+@limiter.limit("5 per minute")
 def login():
     if not request.is_json:
         return json_error(

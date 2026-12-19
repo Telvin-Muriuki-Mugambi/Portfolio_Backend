@@ -19,7 +19,11 @@ class AuthenticationTests(unittest.TestCase):
                 "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
                 "SECRET_KEY": "session-secret",
                 "JWT_SECRET_KEY": "jwt-test-secret-that-is-at-least-32-bytes",
+                "APP_ENV": "development",
+                "CORS_ORIGINS": [],
                 "TESTING": True,
+                "RATELIMIT_STORAGE_URI": "memory://",
+                "TRUSTED_PROXY_HOPS": 0,
             }
         )
         self.client = self.app.test_client()

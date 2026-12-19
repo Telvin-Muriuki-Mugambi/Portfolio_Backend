@@ -15,6 +15,7 @@ marshmallow = "*"
 psycopg2-binary = "*"
 python-dotenv = "*"
 werkzeug = "*"
+flask-limiter = {extras = ["redis"], version = "*"}
 
 [dev-packages]
 
