@@ -15,4 +15,6 @@ COPY run.py ./
 
 EXPOSE 8000
 
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "app:create_app()"]
+# Rate limits are held in memory, so keep a single worker process.
+# Hosts such as Railway inject PORT; fall back to 8000 for Docker Compose.
+CMD ["sh", "-c", "exec gunicorn --workers 1 --bind 0.0.0.0:${PORT:-8000} 'app:create_app()'"]

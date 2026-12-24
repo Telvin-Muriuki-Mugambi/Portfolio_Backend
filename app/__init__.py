@@ -109,11 +109,6 @@ def create_app(config: Mapping[str, Any] | None = None) -> Flask:
             raise RuntimeError("TURNSTILE_ENABLED must be true in production.")
         if not app.config["HONEYPOT_ENABLED"]:
             raise RuntimeError("HONEYPOT_ENABLED must be true in production.")
-        storage_uri = app.config["RATELIMIT_STORAGE_URI"]
-        if not storage_uri.startswith(("redis://", "rediss://")):
-            raise RuntimeError(
-                "A Redis rate-limit storage URI is required in production."
-            )
         if not app.config["RATELIMIT_ENABLED"]:
             raise RuntimeError("RATELIMIT_ENABLED must be true in production.")
         if app.config["TRUSTED_PROXY_HOPS"] < 1:
