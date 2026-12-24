@@ -22,7 +22,7 @@ class AppFactoryTests(unittest.TestCase):
             "TURNSTILE_ALLOWED_HOSTNAMES": "portfolio.example,admin.example",
             "RATELIMIT_STORAGE_URI": "redis://localhost:6379/0",
         }
-        with patch.dict(os.environ, settings, clear=True):
+        with patch.dict(os.environ, settings, clear=True), patch("app.load_dotenv"):
             app = create_app()
 
         self.assertEqual(app.config["APP_ENV"], "production")
@@ -125,18 +125,22 @@ class AppFactoryTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "DATABASE_URL"):
                 create_app()
 
-    def test_production_requires_turnstile_and_shared_redis(self) -> None:
+    def test_production_requires_turnstile_but_not_redis(self) -> None:
         config = {
             "APP_ENV": "production",
-            "DATABASE_URL": "postgresql://user:pass@localhost:5432/portfolio",
+            "DATABASE_URL": "postgresql+psycopg2://user:pass@localhost:5432/portfolio",
             "SQLALCHEMY_DATABASE_URI": (
-                "postgresql://user:pass@localhost:5432/portfolio"
+                "postgresql+psycopg2://user:pass@localhost:5432/portfolio"
             ),
             "SECRET_KEY": "session-secret",
             "JWT_SECRET_KEY": "jwt-secret",
             "CORS_ORIGINS": ["https://portfolio.example"],
             "RATELIMIT_STORAGE_URI": "memory://",
+            "RATELIMIT_ENABLED": True,
+            "TESTING": False,
+            "HONEYPOT_ENABLED": True,
             "TURNSTILE_ENABLED": True,
+            "TURNSTILE_SECRET_KEY": None,
             "TRUSTED_PROXY_HOPS": 1,
         }
         with patch("app.load_dotenv"):
@@ -148,8 +152,9 @@ class AppFactoryTests(unittest.TestCase):
                 TURNSTILE_SECRET_KEY="test-turnstile-secret",
                 TURNSTILE_ALLOWED_HOSTNAMES=["portfolio.example"],
             )
-            with self.assertRaisesRegex(RuntimeError, "Redis rate-limit"):
-                create_app(config)
+            app = create_app(config)
+        self.assertEqual(app.config["RATELIMIT_STORAGE_URI"], "memory://")
+        self.assertTrue(app.config["RATELIMIT_ENABLED"])
 
     def test_invalid_environment_flag_is_rejected(self) -> None:
         with patch.dict(os.environ, {"FLASK_DEBUG": "sometimes"}, clear=True):
