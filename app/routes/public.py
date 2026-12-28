@@ -160,6 +160,13 @@ def _find_by_slug_or_id(model, identifier: str):
 
 def _project_output(project: Project):
     result = ProjectSchema().dump(project)
+    result["testimonials"] = sorted(
+        (item for item in result["testimonials"] if item["is_visible"]),
+        key=lambda item: item["display_order"],
+    )
+    result["blogs"] = [
+        item for item in result["blogs"] if item["status"] == "published"
+    ]
     result.update(
         year=project.timeline,
         role=project.project_type,
@@ -191,6 +198,9 @@ def _project_output(project: Project):
 
 def _blog_output(blog: Blog):
     result = BlogSchema().dump(blog)
+    result["projects"] = [
+        item for item in result["projects"] if item["status"] == "published"
+    ]
     blocks = []
     for line in blog.content.splitlines():
         text = line.strip()
@@ -209,6 +219,7 @@ def _blog_output(blog: Blog):
             blog.published_at.date().isoformat() if blog.published_at else None
         ),
         content=blocks,
+        markdown=blog.content,
     )
     return result
 
